@@ -29,7 +29,7 @@
                                     leafletBaseLayerOptions) {
 
       var isHttps = window.location.href.substring(0, 5).toLowerCase() === 'https';
-      var mapConfig = mapConfig || {type: 'stamen'};
+      var mapConfig = mapConfig || {};
       var leafletMapOptions = leafletMapOptions || {};
       var leafletBaseLayerOptions = jQuery.extend(leafletBaseLayerOptions, {
                 maxZoom: 18
@@ -78,6 +78,14 @@
       } else if (mapConfig.type) {
 
         baseLayer = L.tileLayer.provider(mapConfig.type, mapConfig)
+
+      } else if (mapConfig['stadia.api_key']) {
+
+        baseLayerUrl = 'https://tiles.stadiamaps.com/tiles/stamen_terrain/{z}/{x}/{y}{r}.png?api_key=' + mapConfig['stadia.api_key'];
+        leafletBaseLayerOptions.subdomains = mapConfig.subdomains || 'abcd';
+        leafletBaseLayerOptions.attribution = mapConfig.attribution || '&copy; <a href="https://stadiamaps.com/" target="_blank">Stadia Maps</a> <a href="https://stamen.com/" target="_blank">&copy; Stamen Design</a> &copy; <a href="https://openmaptiles.org/" target="_blank">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/about" target="_blank">OpenStreetMap</a> contributors';
+
+        baseLayer = new L.TileLayer(baseLayerUrl, leafletBaseLayerOptions);
 
       } else {
         let c = L.Control.extend({
