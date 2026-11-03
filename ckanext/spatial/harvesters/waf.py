@@ -1,8 +1,8 @@
 from __future__ import print_function
 
-import six
-from six.moves.urllib.parse import urljoin
-from six.moves import html_parser
+import os
+import html
+from urllib.parse import urljoin
 import logging
 import hashlib
 
@@ -13,7 +13,7 @@ from sqlalchemy.orm import aliased
 from sqlalchemy.exc import DataError
 
 from ckan import model
-from ckan.logic import ValidationError, NotFound, get_action
+from ckan.logic import NotFound, get_action
 
 from ckan.plugins.core import SingletonPlugin, implements
 from ckantoolkit import config
@@ -43,62 +43,53 @@ class WAFHarvester(SpatialHarvester, SingletonPlugin):
             'description': 'A Web Accessible Folder (WAF) displaying a list of spatial metadata documents'
             }
 
+
     def get_package_dict(self, iso_values, harvest_object):
 
-        package_dict = super(WAFHarvester, self).get_package_dict(iso_values, harvest_object)
+        package_dict = super(WAFHarvester, self).get_package_dict(
+            iso_values, harvest_object)
 
-        # Add other elements from ISO metadata
-        # time_extents = self.infer_timeinstants(iso_values)
-        # if time_extents:
-        #     log.info("Adding Time Instants...")
-        #     package_dict['extras'].append({'key': 'temporal-extent-instant', 'value': time_extents})
-
-        ## Configuring package groups
         group_mapping = self.source_config.get('group_mapping', {})
 
         if group_mapping:
-            groups = self.handle_groups(harvest_object, group_mapping, iso_values)
+            groups = self.handle_groups(
+                harvest_object, group_mapping, iso_values)
             if groups:
                 package_dict['groups'] = groups
 
-        # End of processing, return the modified package
         return package_dict
 
     def handle_groups(self, harvest_object, group_mapping, values):
+        validated_groups = []
         try:
-            context = {'model': model, 'session': model.Session, 'user': 'harvest'}
-            validated_groups = []
+            context = {'model': model, 'session': model.Session,
+                       'user': 'harvest'}
             cats = []
 
-            harvest_iso_categories = self.source_config.get('harvest_iso_categories')
-            if harvest_iso_categories == "True" or (harvest_iso_categories and harvest_iso_categories != "False"):
-                # Handle groups mapping using metadata TopicCategory
+            harvest_iso_categories = self.source_config.get(
+                'harvest_iso_categories')
+            if harvest_iso_categories and harvest_iso_categories != "False":
+                # Map groups from the metadata's TopicCategory
                 cats = values["topic-category"]
-                log.info(':::::::::::::-TOPIC-CATEGORY-::::::::::::: %r ', cats)
+                log.info('TOPIC-CATEGORY: %r', cats)
 
             for cat in cats:
-                groupname = group_mapping[cat]
-
-                printname = groupname if not None else "NONE"
-                log.debug("category %s mapped into %s" % (cat, printname))
+                groupname = group_mapping.get(cat)
+                log.debug("category %s mapped into %s", cat, groupname)
 
                 if groupname:
                     try:
-                        data_dict = {'id': groupname}
-                        get_action('group_show')(context, data_dict)
-                        #log.info('Group %s found %s' % (groupname, group))
-                        #if self.api_version == 1:
-                            #validated_groups.append(group['name'])
-                        #else:
-                        #validated_groups.append(group['id'])
+                        get_action('group_show')(context, {'id': groupname})
                         validated_groups.append({'name': groupname})
-                    except NotFound as e:
-                        log.warning('Group %s from category %s is not available' % (groupname, cat))
-        except Exception as e:
-            log.warning('Error handling groups for metadata %s' % harvest_object.guid)
+                    except NotFound:
+                        log.warning(
+                            'Group %s from category %s is not available',
+                            groupname, cat)
+        except Exception:
+            log.warning('Error handling groups for metadata %s',
+                        harvest_object.guid)
 
         return validated_groups
-
 
     def get_original_url(self, harvest_object_id):
         url = model.Session.query(HOExtra.value).\
@@ -157,11 +148,11 @@ class WAFHarvester(SpatialHarvester, SingletonPlugin):
 
         url_to_modified_harvest = {} ## mapping of url to last_modified in harvest
         try:
-            for url, modified_date in _extract_waf(content, source_url, scraper):
+            for url, modified_date in _extract_waf(str(content),source_url,scraper):
                 url_to_modified_harvest[url] = modified_date
         except Exception as e:
-            msg = 'Error extracting URLs from %s, error was %r' % (source_url, e)
-            self._save_gather_error(msg, harvest_job)
+            msg = 'Error extracting URLs from %s, error was %s' % (source_url, e)
+            self._save_gather_error(msg,harvest_job)
             return None
 
         ######  Compare source and db ######
@@ -234,7 +225,7 @@ class WAFHarvester(SpatialHarvester, SingletonPlugin):
         else:
             if config.get('ckan.harvest.status_mail.all', False):
                 self._save_gather_error('No records to change',
-                                         harvest_job)
+                                        harvest_job)
             else:
                 log.debug('No records to change')
             return []
@@ -299,19 +290,7 @@ apache  = parse.SkipTo(parse.CaselessLiteral("<a "), include=True).suppress() \
         ,adjacent=False, joinString=' ').setResultsName('date')
         )
 
-iis =      parse.SkipTo("<br>").suppress() \
-         + parse.OneOrMore("<br>").suppress() \
-         + parse.Optional(parse.Combine(
-           parse.Word(parse.alphanums+'/') +
-           parse.Word(parse.alphanums+':') +
-           parse.Word(parse.alphas)
-         , adjacent=False, joinString=' ').setResultsName('date')
-         ) \
-         + parse.Word(parse.nums).suppress() \
-         + parse.Literal('<A HREF=').suppress() \
-         + parse.quotedString.setParseAction(parse.removeQuotes).setResultsName('url')
-
-nginx = parse.SkipTo(parse.CaselessLiteral("<a "), include=True).suppress() \
+nginx   = parse.SkipTo(parse.CaselessLiteral("<a "), include=True).suppress() \
         + parse.SkipTo(parse.CaselessLiteral('href='), include=True).suppress() \
         + parse.quotedString.setParseAction(parse.removeQuotes).setResultsName('url') \
         + parse.SkipTo("</a>", include=True).suppress() \
@@ -319,8 +298,29 @@ nginx = parse.SkipTo(parse.CaselessLiteral("<a "), include=True).suppress() \
         + parse.Optional(parse.Literal('</td><td class="R">')).suppress() \
         + parse.Optional(parse.Combine(
             parse.Word(parse.alphanums+'-') +
-            parse.Word(parse.alphanums+':'), adjacent=False, joinString=' ').setResultsName('date')
-    )
+            parse.Word(parse.alphanums+':')
+        ,adjacent=False, joinString=' ').setResultsName('date')
+        )
+
+iis     = parse.SkipTo("<br>").suppress() \
+        + parse.OneOrMore("<br>").suppress() \
+        + parse.Optional(parse.Combine(
+            parse.Word(parse.alphanums+'/') +
+            parse.Word(parse.alphanums+':') +
+            parse.Word(parse.alphas)
+        , adjacent=False, joinString=' ').setResultsName('date')
+        ) \
+        + parse.Optional(parse.Combine(
+            parse.Word(parse.alphas+',') +
+            parse.Word(parse.alphas) +
+            parse.Word(parse.nums+',') +
+            parse.Word(parse.nums) +
+            parse.Word(parse.nums+':') +
+            parse.Word(parse.alphas)
+        , adjacent=False, joinString=' ').setResultsName('date')
+        ) \
+        + parse.SkipTo('<A HREF=', include=True).suppress() \
+        + parse.quotedString.setParseAction(parse.removeQuotes).setResultsName('url')
 
 other = parse.SkipTo(parse.CaselessLiteral("<a href="), include=True).suppress() \
         + parse.quotedString.setParseAction(parse.removeQuotes).setResultsName('url')
@@ -332,14 +332,12 @@ scrapers = {'apache': parse.OneOrMore(parse.Group(apache)),
             'iis': parse.OneOrMore(parse.Group(iis))}
 
 def _get_scraper(server):
-
-    log.debug('sever: %s', server)
     if not server or 'apache' in server.lower():
         return 'apache'
-    if server == 'Microsoft-IIS/7.5':
-        return 'iis'
-    if server == 'nginx':
+    if 'nginx' in server.lower():
         return 'nginx'
+    if 'Microsoft-IIS' in server:
+        return 'iis'
     else:
         return 'other'
 
@@ -354,20 +352,16 @@ def _extract_waf(content, base_url, scraper, results = None, depth=0):
     base_url += '/'
 
     try:
-        parsed = scrapers[scraper].parseString(str(content))
-    except parse.ParseException as pex:
-        log.error(pex)
-        parsed = scrapers['other'].parseString(str(content))
-    except Exception as e:
-        log.exception(e)
+        parsed = scrapers[scraper].parseString(content)
+    except parse.ParseException:
+        parsed = scrapers['other'].parseString(content)
 
     for record in parsed:
         url = record.url
 
         if '&#' in url:
-            url = html_parser.unescape(url)
+            url = html.unescape(url)
             record.url = url
-
         if not url:
             continue
         if url.startswith('_'):
@@ -378,11 +372,15 @@ def _extract_waf(content, base_url, scraper, results = None, depth=0):
             continue
         if 'mailto:' in url:
             continue
-        if '..' not in url and url[0] != '/' and url[-1] == '/':
+        if '..' not in url and url[-1] == '/':
+            if scraper == 'apache' and url[0] == '/':
+                continue
             new_depth = depth + 1
             if depth > 10:
                 log.info('Max WAF depth reached')
                 continue
+            # turn iis dir url '/some/full/path/' into apache/nginx style 'path/'
+            url = os.path.basename(url.rstrip('/')) + '/'
             new_url = urljoin(base_url, url)
             if not new_url.startswith(base_url):
                 continue
@@ -391,19 +389,21 @@ def _extract_waf(content, base_url, scraper, results = None, depth=0):
                 response = requests.get(new_url)
                 content = response.content
             except Exception as e:
-                print(six.text_type(e))
+                print(str(e))
                 continue
-            _extract_waf(content, new_url, scraper, results, new_depth)
+            _extract_waf(str(content), new_url, scraper, results, new_depth)
             continue
         if not url.endswith('.xml'):
             continue
         date = record.date
         if date:
             try:
-                date = six.text_type(dateutil.parser.parse(date))
+                date = str(dateutil.parser.parse(date))
             except Exception as e:
                 raise
                 date = None
+        if not date:
+            log.debug('failed to get date for %s', url)
         results.append((urljoin(base_url, record.url), date))
 
     return results

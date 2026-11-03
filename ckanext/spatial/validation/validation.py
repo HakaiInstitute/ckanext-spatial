@@ -1,7 +1,9 @@
 import os
-import cioos_iso_validate as cioos_iso_validate
-from pkg_resources import resource_stream
-from ckanext.spatial.model import ISODocument
+import pathlib
+from importlib.resources import files
+
+import cioos_iso_validate
+from ckanext.spatial.harvested_metadata import ISODocument
 
 from lxml import etree
 
@@ -50,7 +52,6 @@ class XsdValidator(BaseValidator):
             schema = etree.XMLSchema(xsd)
         except Exception as e:
             log.error(e)
-
         # With libxml2 versions before 2.9, this fails with this error:
         #    gmx_schema = etree.XMLSchema(gmx_xsd)
         # File "xmlschema.pxi", line 103, in
@@ -78,15 +79,14 @@ class ISO19115Schema(XsdValidator):
     @classmethod
     def is_valid(cls, xml):
         xsd_path = 'xml/iso19115-3/standards.iso.org/iso/19115/-3'
-        mdb_xsd_filepath = os.path.join(os.path.dirname(__file__),
-                                        xsd_path, 'mds/2.0/mds.xsd')
+        xsd_filepath = os.path.join(os.path.dirname(__file__),
+                                    xsd_path, 'mds/2.0/mds.xsd')
         xsd_name = 'Dataset schema 2.0 (mds.xsd)'
-        is_valid, errors = cls._is_valid(xml, mdb_xsd_filepath, xsd_name)
+        is_valid, errors = cls._is_valid(xml, xsd_filepath, xsd_name)
         if not is_valid:
-            # TODO: not sure if we need this one,
-            # keeping for backwards compatibility
             errors.insert(0, ('{0} Validation Error'.format(xsd_name), None))
         return is_valid, errors
+
 
 class ISO19115v2Schema(XsdValidator):
     name = 'iso19115v2'
@@ -95,13 +95,11 @@ class ISO19115v2Schema(XsdValidator):
     @classmethod
     def is_valid(cls, xml):
         xsd_path = 'xml/iso19115-2/19115/-2'
-        mdb_xsd_filepath = os.path.join(os.path.dirname(__file__),
-                                        xsd_path, 'gmi/1.0/gmi.xsd')
+        xsd_filepath = os.path.join(os.path.dirname(__file__),
+                                    xsd_path, 'gmi/1.0/gmi.xsd')
         xsd_name = 'Dataset schema 2.0 (gmi.xsd)'
-        is_valid, errors = cls._is_valid(xml, mdb_xsd_filepath, xsd_name)
+        is_valid, errors = cls._is_valid(xml, xsd_filepath, xsd_name)
         if not is_valid:
-            # TODO: not sure if we need this one,
-            # keeping for backwards compatibility
             errors.insert(0, ('{0} Validation Error'.format(xsd_name), None))
         return is_valid, errors
 
@@ -113,15 +111,14 @@ class ISO19115v1Schema(XsdValidator):
     @classmethod
     def is_valid(cls, xml):
         xsd_path = 'xml/iso19115-3/standards.iso.org/iso/19115/-3'
-        mdb_xsd_filepath = os.path.join(os.path.dirname(__file__),
-                                        xsd_path, 'mds/1.0/mds.xsd')
+        xsd_filepath = os.path.join(os.path.dirname(__file__),
+                                    xsd_path, 'mds/1.0/mds.xsd')
         xsd_name = 'Dataset schema 1.0 (mds.xsd)'
-        is_valid, errors = cls._is_valid(xml, mdb_xsd_filepath, xsd_name)
+        is_valid, errors = cls._is_valid(xml, xsd_filepath, xsd_name)
         if not is_valid:
-            # TODO: not sure if we need this one,
-            # keeping for backwards compatibility
             errors.insert(0, ('{0} Validation Error'.format(xsd_name), None))
         return is_valid, errors
+
 
 class ISO19139Schema(XsdValidator):
     name = 'iso19139'
@@ -302,9 +299,12 @@ class SchematronValidator(BaseValidator):
         message_element = failed_assert_element.find(
             "{http://purl.oclc.org/dsdl/svrl}text")
         if not message_element:
-            message_element = failed_assert_element.find("{http://purl.oclc.org/dsdl/svrl}diagnostic-reference[@{http://www.w3.org/XML/1998/namespace}lang='en']")
+            message_element = failed_assert_element.find(
+                "{http://purl.oclc.org/dsdl/svrl}diagnostic-reference"
+                "[@{http://www.w3.org/XML/1998/namespace}lang='en']")
         if not message_element:
-            message_element = failed_assert_element.find("{http://purl.oclc.org/dsdl/svrl}diagnostic-reference")
+            message_element = failed_assert_element.find(
+                "{http://purl.oclc.org/dsdl/svrl}diagnostic-reference")
         if not message_element:
             message = 'Missing required field'
         else:
@@ -325,12 +325,12 @@ class SchematronValidator(BaseValidator):
         else:
             compiled = schema
         for filename in transforms:
-            with resource_stream(
-                    __name__, filename) as stream:
+            with (files(__package__) / filename).open('rb') as stream:
                 xform_xml = etree.parse(stream)
                 xform = etree.XSLT(xform_xml)
                 compiled = xform(compiled)
         return etree.XSLT(compiled)
+
 
 class ISO19115Schematron(SchematronValidator):
     name = 'iso19115schematron'
@@ -338,11 +338,11 @@ class ISO19115Schematron(SchematronValidator):
 
     @classmethod
     def get_schematrons(cls):
-        with resource_stream(
-                __name__,
-                "xml/iso19115-3/standards.iso.org/iso/19115/-3/mdb/1.0/mdb.sch") as schema:
-
+        with (files(__package__) /
+              "xml/iso19115-3/standards.iso.org/iso/19115/-3/mdb/1.0/mdb.sch"
+              ).open('rb') as schema:
             return [cls.schematron(schema)]
+
 
 class CIOOSSchematron(SchematronValidator):
     name = 'CIOOSschematron'
@@ -350,12 +350,11 @@ class CIOOSSchematron(SchematronValidator):
 
     @classmethod
     def get_schematrons(cls):
-        sch_path = os.path.dirname(os.path.relpath(cioos_iso_validate.__file__, os.path.dirname(os.path.abspath(__file__)))) + '/schematron/cioos.sch'
-        with resource_stream(
-                __name__,
-                sch_path) as schema:
-
+        sch_path = (pathlib.Path(cioos_iso_validate.__file__).parent
+                    / 'schematron' / 'cioos.sch')
+        with open(sch_path, 'rb') as schema:
             return [cls.schematron(schema)]
+
 
 class ConstraintsSchematron(SchematronValidator):
     name = 'constraints'
@@ -363,9 +362,8 @@ class ConstraintsSchematron(SchematronValidator):
 
     @classmethod
     def get_schematrons(cls):
-        with resource_stream(
-                __name__,
-                "xml/medin/ISOTS19139A1Constraints_v1.3.sch") as schema:
+        with (files(__package__) /
+              "xml/medin/ISOTS19139A1Constraints_v1.3.sch").open('rb') as schema:
 
             return [cls.schematron(schema)]
 
@@ -376,9 +374,8 @@ class ConstraintsSchematron14(SchematronValidator):
 
     @classmethod
     def get_schematrons(cls):
-        with resource_stream(
-                __name__,
-                "xml/medin/ISOTS19139A1Constraints_v1.4.sch") as schema:
+        with (files(__package__) /
+              "xml/medin/ISOTS19139A1Constraints_v1.4.sch").open('rb') as schema:
             return [cls.schematron(schema)]
 
 
@@ -388,9 +385,8 @@ class Gemini2Schematron(SchematronValidator):
 
     @classmethod
     def get_schematrons(cls):
-        with resource_stream(
-                __name__,
-                "xml/gemini2/gemini2-schematron-20110906-v1.2.sch") as schema:
+        with (files(__package__) /
+              "xml/gemini2/gemini2-schematron-20110906-v1.2.sch").open('rb') as schema:
             return [cls.schematron(schema)]
 
 
@@ -400,8 +396,8 @@ class Gemini2Schematron13(SchematronValidator):
 
     @classmethod
     def get_schematrons(cls):
-        with resource_stream(__name__,
-                             "xml/gemini2/Gemini2_R1r3.sch") as schema:
+        with (files(__package__) /
+              "xml/gemini2/Gemini2_R1r3.sch").open('rb') as schema:
             return [cls.schematron(schema)]
 
 all_validators = (ISO19115Schema,
