@@ -39,9 +39,12 @@
   display: none;
 }
 
-/* Relative so the icon resolves on sites not hosted at the root URL. */
+/* Absolute, matching upstream. A relative ../img/ path only resolves with the
+   cssrewrite filter, which cannot determine URLs for the nested vendor
+   sources in these bundles. Sites served from a sub-path need to re-point
+   this. */
 #dataset-map-container .leaflet-draw-toolbar a.leaflet-draw-draw-rectangle {
-  background-image: url("../img/pencil.png");
+  background-image: url("/img/pencil.png");
   background-repeat: no-repeat;
   background-position: 50% 50%;
   background-size: 12px 12px;
