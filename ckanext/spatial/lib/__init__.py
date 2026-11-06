@@ -155,3 +155,51 @@ def validate_polygon(poly_wkt):
             return poly_wkt
 
     return None
+
+
+def fit_geometry_to_globe(geometry):
+    """Bring a GeoJSON geometry inside -180..180, splitting it if it crosses
+    the antimeridian. Returns the input unchanged if it is already in range,
+    or if the fix is unavailable or fails.
+
+    Two things put geometry outside the globe in practice: the 0..360
+    convention common in oceanography, where -165.4 is written as 194.6, and
+    extents that genuinely straddle the antimeridian, which have to be cut
+    into one piece per side and returned as a MultiPolygon.
+
+    The json round-trip at the end is load-bearing. antimeridian returns
+    coordinates as tuples, and CKAN's validation rejects those - confusingly,
+    by reporting an unrelated required field as missing rather than anything
+    about the geometry.
+    """
+    import json
+
+    if not geometry:
+        return geometry
+
+    try:
+        import shapely.geometry
+        minx, _, maxx, _ = shapely.geometry.shape(geometry).bounds
+    except Exception as e:
+        log.debug("Could not read geometry bounds: %s", e)
+        return geometry
+
+    if -180 <= minx and maxx <= 180:
+        return geometry
+
+    try:
+        import antimeridian
+    except ImportError:
+        log.warning(
+            "Geometry spans the antimeridian but the `antimeridian` package "
+            "is not installed, leaving it unchanged")
+        return geometry
+
+    try:
+        # fix_winding corrects clockwise exterior rings, which are common in
+        # harvested data, instead of only warning about them.
+        fixed = antimeridian.fix_geojson(geometry, fix_winding=True)
+        return json.loads(json.dumps(fixed))
+    except Exception as e:
+        log.error("Could not fit geometry to the globe: %s", e)
+        return geometry

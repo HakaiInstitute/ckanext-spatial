@@ -11,12 +11,9 @@ except ImportError:
     GeometryError = (ValueError, TypeError)
 
 from ckantoolkit import config, asbool
-from ckanext.spatial.lib import normalize_bbox, fit_bbox, fit_linear_ring
+from ckanext.spatial.lib import (
+    normalize_bbox, fit_bbox, fit_linear_ring, fit_geometry_to_globe)
 
-try:
-    import antimeridian
-except ImportError:  # optional dependency
-    antimeridian = None
 
 log = logging.getLogger(__name__)
 
@@ -39,52 +36,19 @@ class SpatialSearchBackend:
         return self.fit_to_globe(geometry)
 
     def fit_to_globe(self, geometry):
-        """Bring a geometry inside -180..180, splitting it if it crosses the
-        antimeridian.
+        """Bring geometry inside -180..180 so it can be indexed at all.
 
-        Geometry outside those bounds is otherwise dropped with "Geometries
+        Without this, anything outside the globe is dropped with "Geometries
         outside the -180, -90, 180, 90 boundaries are not supported, you need
-        to split the geometry in order to fit the parts". Two things produce
-        it in practice:
-
-        - coordinates in the 0..360 convention common in oceanography, where
-          -165.4 is written as 194.6. These just shift by 360.
-        - shapes that genuinely straddle the antimeridian, which have to be
-          cut into one piece per side and returned as a MultiPolygon.
-
-        Only runs when the geometry is actually out of range, so in-range data
-        keeps its exact previous behaviour and pays nothing. Disable with
+        to split the geometry in order to fit the parts". Only runs when the
+        geometry is actually out of range, so in-range data keeps its exact
+        previous behaviour. Disable with
         ckanext.spatial.fit_antimeridian = false.
         """
         if geometry is None or not asbool(
                 config.get("ckanext.spatial.fit_antimeridian", True)):
             return geometry
-
-        shape = self.shape_from_geometry(geometry)
-        if shape is None or shape.is_empty:
-            return geometry
-
-        minx, _, maxx, _ = shape.bounds
-        if -180 <= minx and maxx <= 180:
-            return geometry
-
-        if antimeridian is None:
-            log.warning(
-                "Geometry spans the antimeridian but the `antimeridian` "
-                "package is not installed, leaving it unchanged")
-            return geometry
-
-        try:
-            # fix_winding silences the warning for clockwise exterior rings
-            # while still correcting them; these are common in harvested data.
-            fixed = antimeridian.fix_geojson(geometry, fix_winding=True)
-        except Exception as e:
-            log.error("Could not fit geometry to the globe: {}".format(e))
-            return geometry
-
-        log.debug("Fitted geometry spanning %s..%s to the globe as %s",
-                  minx, maxx, fixed.get("type"))
-        return fixed
+        return fit_geometry_to_globe(geometry)
 
     def shape_from_geometry(self, geometry):
         try:

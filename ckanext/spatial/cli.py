@@ -57,12 +57,12 @@ def spatial():
 def fit_to_globe(commit, pkg):
     """Fit stored dataset extents onto -180..180.
 
-    Rewrites `spatial` extras whose longitudes fall outside the globe, either
+    Rewrites `spatial` values whose longitudes fall outside the globe, either
     because they use the 0..360 convention common in oceanography (-165.4
-    written as 194.6) or because the extent genuinely straddles the
-    antimeridian, in which case it is split into a MultiPolygon.
+    written as 194.6) or because the extent straddles the antimeridian, in
+    which case it is split into a MultiPolygon.
 
-    ckanext-spatial already does this at index time, but only for the search
+    The search backend already does this at index time, but only for the
     index. This fixes the stored value, which is what the map widget, the DCAT
     and schema.org output and the /geo endpoints read.
 
@@ -72,12 +72,7 @@ def fit_to_globe(commit, pkg):
     import shapely.geometry
     import ckan.model as model
     import ckan.logic as logic
-
-    try:
-        import antimeridian
-    except ImportError:
-        raise click.ClickException(
-            "the `antimeridian` package is required: pip install antimeridian")
+    from ckanext.spatial.lib import fit_geometry_to_globe
 
     site_user = logic.get_action("get_site_user")({"ignore_auth": True}, {})
     context = {"user": site_user["name"], "ignore_auth": True}
@@ -90,8 +85,7 @@ def fit_to_globe(commit, pkg):
     changed = skipped = failed = 0
     for pkg_id in ids:
         data = logic.get_action("package_show")(dict(context), {"id": pkg_id})
-        raw = data.get("spatial") or next(
-            (e["value"] for e in data.get("extras", []) if e["key"] == "spatial"), None)
+        raw = data.get("spatial")
         if not raw:
             continue
 
@@ -107,10 +101,9 @@ def fit_to_globe(commit, pkg):
             skipped += 1
             continue
 
-        try:
-            fixed = antimeridian.fix_geojson(geometry, fix_winding=True)
-        except Exception as e:
-            click.echo(u"  {}: could not fit ({})".format(data["name"], e))
+        fixed = fit_geometry_to_globe(geometry)
+        if fixed is geometry:
+            click.echo(u"  {}: could not fit".format(data["name"]))
             failed += 1
             continue
 
@@ -119,11 +112,30 @@ def fit_to_globe(commit, pkg):
         changed += 1
 
         if commit:
-            extras = [e for e in data.get("extras", []) if e["key"] != "spatial"]
-            extras.append({"key": "spatial", "value": json.dumps(fixed)})
-            data["extras"] = extras
-            data.pop("spatial", None)
-            logic.get_action("package_update")(dict(context), data)
+            # Written straight to the extras column rather than through
+            # package_update, deliberately.
+            #
+            # package_update revalidates the whole dataset, and harvested
+            # records here do not satisfy the current schema - every one of
+            # them is missing `topic-category`, which is marked required - so
+            # any edit fails on a field that has nothing to do with the
+            # geometry. Repairing an extent should not depend on first
+            # backfilling unrelated metadata.
+            #
+            # to_jsonb() on text reproduces the existing storage shape: these
+            # extras are JSON strings inside the JSONB column, not nested JSON.
+            model.Session.execute(
+                model.sa.text(
+                    "UPDATE package SET extras = "
+                    "jsonb_set(extras, '{spatial}', to_jsonb(CAST(:val AS text))) "
+                    "WHERE id = :id"),
+                {"val": json.dumps(fixed), "id": data["id"]})
+            model.Session.commit()
 
     click.echo(u"{} to fit, {} already in range, {} failed{}".format(
         changed, skipped, failed, "" if commit else " (dry run, use --commit)"))
+    if commit and changed:
+        # Writing to the column directly bypasses the index, and reindexing
+        # per record here is slow and easy to get wrong. Leave it to one
+        # explicit pass.
+        click.echo(u"Now run: ckan -c <ini> search-index rebuild")
