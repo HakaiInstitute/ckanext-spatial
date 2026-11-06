@@ -12,7 +12,8 @@ except ImportError:
 
 from ckantoolkit import config, asbool
 from ckanext.spatial.lib import (
-    normalize_bbox, fit_bbox, fit_linear_ring, fit_geometry_to_globe)
+    normalize_bbox, fit_bbox, fit_linear_ring, fit_geometry_to_globe,
+    repair_invalid_geometry)
 
 
 log = logging.getLogger(__name__)
@@ -33,7 +34,7 @@ class SpatialSearchBackend:
             )
             return None
 
-        return self.fit_to_globe(geometry)
+        return self.repair(self.fit_to_globe(geometry))
 
     def fit_to_globe(self, geometry):
         """Bring geometry inside -180..180 so it can be indexed at all.
@@ -49,6 +50,18 @@ class SpatialSearchBackend:
                 config.get("ckanext.spatial.fit_antimeridian", True)):
             return geometry
         return fit_geometry_to_globe(geometry)
+
+    def repair(self, geometry):
+        """Resolve self-intersections rather than dropping the geometry.
+
+        Without this, anything shapely calls invalid is skipped with "Wrong
+        geometry, not indexing" and the dataset cannot be found by location at
+        all. Disable with ckanext.spatial.repair_invalid_geometry = false.
+        """
+        if geometry is None or not asbool(
+                config.get("ckanext.spatial.repair_invalid_geometry", True)):
+            return geometry
+        return repair_invalid_geometry(geometry)
 
     def shape_from_geometry(self, geometry):
         try:
