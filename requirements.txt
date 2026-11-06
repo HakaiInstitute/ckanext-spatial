@@ -17,6 +17,9 @@ OWSLib~=0.32.0; python_version >= '3.10'
 Shapely~=2.1.2
 geojson~=3.1
 
+# Splits geometry that crosses the 180th meridian so it can be indexed.
+antimeridian~=0.4
+
 # CIOOS/Hakai additions
 unidecode
 boto3
