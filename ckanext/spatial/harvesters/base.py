@@ -597,7 +597,13 @@ class SpatialHarvester(HarvesterBase):
                         })
                     package_dict['resources'].append(resource)
 
-        extras['lineage'] = iso_values.get('lineage')
+        # Only when present. Schemas that declare `lineage` as a
+        # repeating_subfields field reject a None with
+        # "Only lists of dicts can be placed against subschema
+        # ('lineage',), not <class 'NoneType'>", which aborts the
+        # import for every document that has no <LI_Lineage>.
+        if iso_values.get('lineage'):
+            extras['lineage'] = iso_values['lineage']
 
         # Add default_extras from config
         default_extras = self.source_config.get('default_extras',{})
