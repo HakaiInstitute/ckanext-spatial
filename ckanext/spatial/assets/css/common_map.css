@@ -7,3 +7,47 @@
 .leaflet-control-attribution {
   font-size: 11px;
 }
+
+/* Vendor icon paths.
+
+   The spatial_query_css bundle has no cssrewrite filter, so leaflet's,
+   leaflet.draw's and leaflet.fullscreen's own relative `images/...` URLs
+   resolve against /webassets/ckanext-spatial/ and 404 - the layers,
+   fullscreen and trash controls render as empty boxes. Their sources live
+   under assets/, which webassets only reads from; nothing in there is served.
+   Copies of the handful of icons they need sit in this extension's public
+   directory, which is served at the site root.
+
+   Absolute, matching upstream: a relative ../img/ path would only resolve
+   with cssrewrite, which cannot work out URLs for the nested vendor sources
+   in these bundles. Sites served from a sub-path need to re-point these.
+
+   Keep public/img/leaflet* in step when any of the three is upgraded. */
+.leaflet-control-layers-toggle {
+  background-image: url("/img/leaflet/layers.png");
+}
+
+.leaflet-retina .leaflet-control-layers-toggle {
+  background-image: url("/img/leaflet/layers-2x.png");
+}
+
+/* L.Icon.Default reads this rule's computed background-image and strips
+   `marker-icon.png` off the end to find the directory holding the other two
+   marker images, so those have to sit beside it. */
+.leaflet-default-icon-path {
+  background-image: url("/img/leaflet/marker-icon.png");
+}
+
+.leaflet-draw-toolbar a {
+  background-image: url("/img/leaflet.draw/spritesheet.png");
+  background-image: linear-gradient(transparent, transparent), url("/img/leaflet.draw/spritesheet.svg");
+}
+
+.leaflet-retina .leaflet-draw-toolbar a {
+  background-image: url("/img/leaflet.draw/spritesheet-2x.png");
+  background-image: linear-gradient(transparent, transparent), url("/img/leaflet.draw/spritesheet.svg");
+}
+
+.fullscreen-icon {
+  background-image: url("/img/leaflet.fullscreen/icon-fullscreen.svg");
+}

@@ -39,10 +39,9 @@
   display: none;
 }
 
-/* Absolute, matching upstream. A relative ../img/ path only resolves with the
-   cssrewrite filter, which cannot determine URLs for the nested vendor
-   sources in these bundles. Sites served from a sub-path need to re-point
-   this. */
+/* The draw-rectangle button uses a custom pencil rather than leaflet.draw's
+   own sprite. Absolute for the same reason as the vendor paths in
+   common_map.css, which is where the rest of them live. */
 #dataset-map-container .leaflet-draw-toolbar a.leaflet-draw-draw-rectangle {
   background-image: url("/img/pencil.png");
   background-repeat: no-repeat;
