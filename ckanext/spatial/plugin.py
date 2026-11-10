@@ -216,8 +216,15 @@ class SpatialQuery(p.SingletonPlugin):
         pkg_dict.pop('coupled-resource', None)
         pkg_dict.pop('extras_coupled-resource', None)
 
-        # spatial field is geojson coordinate data, not needed in SOLR either
-        pkg_dict.pop('spatial', None)
+        # Upstream drops the GeoJSON as well, on the grounds that nothing
+        # needs it once the geometry is in `spatial_geom`. CIOOS does: the
+        # homepage and search maps draw their dataset-extent overlay from an
+        # `fl=spatial` query (cioos_get_dataset_extents_url in
+        # ckanext-cioos_theme), and solr/schema.xml declares `spatial` as a
+        # stored string for exactly that. Dropping it leaves the overlay
+        # checkbox toggling a layer that never has anything in it.
+        #
+        # Only the extras_ duplicate goes.
         pkg_dict.pop('extras_spatial', None)
 
         return pkg_dict
