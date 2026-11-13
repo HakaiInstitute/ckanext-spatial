@@ -235,10 +235,37 @@ this.ckan.module('spatial-query', function ($, _) {
         });
       }
 
+      // Bring whatever the extents layer covers into view when it is switched
+      // on. On a site-wide search its features fill the map and this does
+      // nothing, but filtered down to one organization it can be a single
+      // dataset a few km across on a map spanning 29 degrees of longitude -
+      // drawn correctly, in the right place, and about four pixels of it.
+      //
+      // Only ever zooms in: if the features reach past the current view, the
+      // view is already showing everything and refitting would pull it back
+      // out past the configured region.
+      function fitToDatasetExtents() {
+        var layer = module.options.dataset_extents;
+        if (!layer || !map.hasLayer(layer)) {
+          return;
+        }
+        var bounds = layer.getBounds();
+        if (!bounds.isValid() || !map.getBounds().contains(bounds)) {
+          return;
+        }
+        map.fitBounds(bounds, { padding: [12, 12], maxZoom: 12 });
+      }
+
+      // L.geoJson.ajax fetches on creation, so by the time the layer control
+      // is clicked the data is usually already in - hence both hooks. The
+      // guards above make the redundant call a no-op.
+      module.options.dataset_extents.on("data:loaded", fitToDatasetExtents);
+
       ext_layers = module._getParameterByName("ext_layers")
       if (ext_layers && ext_layers.includes("dataset_extents")) {
         map.fitBounds(module.options.default_extent);
         map.addLayer(module.options.dataset_extents);
+        fitToDatasetExtents();
       }
 
       if (ext_layers && ext_layers.includes("ra_extents") && ra_features_url) {
@@ -265,6 +292,7 @@ this.ckan.module('spatial-query', function ($, _) {
           $("#ext_layers").val(function(index, value) {
            return [value, "dataset_extents"].filter(Boolean).join(",");
           });
+          fitToDatasetExtents();
         }
         if (ev["name"].includes("Regional Associations")) {
           $("#ext_layers").val(function(index, value) {
