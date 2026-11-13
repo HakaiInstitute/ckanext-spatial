@@ -50,6 +50,20 @@ def spatial_query_geo_package_search_view(register):
     return _finish_ok(output)
 
 
+def spatial_query_geo_heatmap_view(register):
+    # Called through get_action rather than straight into logic, unlike the two
+    # above: this one queries Solr itself and so needs a context with `user`
+    # and `auth_user_obj` in it to build the permission_labels filter. The
+    # get_action wrapper is what populates those.
+    try:
+        output = tk.get_action("spatial_query_geo_heatmap")(
+            {}, _request_data())
+    except Exception as e:
+        return _finish_bad_request(str(e))
+
+    return _finish_ok(output)
+
+
 api.add_url_rule(
     "/api/2/search/<register>/geo",
     endpoint="geo",
@@ -61,6 +75,12 @@ api.add_url_rule(
     endpoint="geo_package_search",
     methods=["GET", "POST"],
     view_func=spatial_query_geo_package_search_view,
+)
+api.add_url_rule(
+    "/api/3/search/<register>/geo_heatmap",
+    endpoint="geo_heatmap",
+    methods=["GET", "POST"],
+    view_func=spatial_query_geo_heatmap_view,
 )
 
 

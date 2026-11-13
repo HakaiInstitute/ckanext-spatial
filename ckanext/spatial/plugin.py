@@ -181,6 +181,7 @@ class SpatialQuery(p.SingletonPlugin):
             'spatial_query_geo': logic.spatial_query_geo,
             'spatial_query_geo_package_search':
                 logic.spatial_query_geo_package_search,
+            'spatial_query_geo_heatmap': logic.spatial_query_geo_heatmap,
         }
 
     # IPackageController

@@ -261,6 +261,177 @@ this.ckan.module('spatial-query', function ($, _) {
       // guards above make the redundant call a no-op.
       module.options.dataset_extents.on("data:loaded", fitToDatasetExtents);
 
+      // --- Dataset density -------------------------------------------------
+      //
+      // A grid from Solr's facet.heatmap over the indexed geometry. Each cell
+      // counts the extents covering it, so the value is the number of
+      // overlapping polygons and the ramp is scaled across the range actually
+      // present in the current view rather than a fixed ceiling - zoomed into
+      // one inlet, 1-3 overlaps should still spread across the whole ramp.
+      //
+      // The URL is the extents one with the endpoint swapped. Both take the
+      // same q/fq, and that attribute is already rendered with the page's
+      // active filters, so deriving it here keeps the grid and the result list
+      // showing the same datasets without a second helper to keep in step.
+      var heatmapUrl = (this.el.data("dataset_extents_url") || "").replace(
+        "geo_package_search",
+        "geo_heatmap"
+      );
+
+      // Sequential, light-to-dark. Reads as "more" without relying on hue
+      // discrimination, and stays clear of the extents layer's orange outline
+      // and the RA layer's blue.
+      var DENSITY_RAMP = [
+        "#ffffb2",
+        "#fecc5c",
+        "#fd8d3c",
+        "#f03b20",
+        "#bd0026",
+      ];
+
+      // Canvas rather than SVG: a grid is a few hundred to a few thousand
+      // rectangles and one <path> each would dwarf the rest of the page.
+      var densityRenderer = L.canvas({ padding: 0.1 });
+      module.options.dataset_density = L.layerGroup();
+
+      // The ramp is rescaled to each response, so the legend has to carry the
+      // numbers or the colours mean nothing - and it is the only place the
+      // scale is stated for anyone not hovering individual cells.
+      // Top right, below the draw toolbar. The widget is only a couple of
+      // hundred pixels tall in the sidebar and the attribution runs the full
+      // width of the bottom, so either bottom corner clips the legend in half.
+      var densityLegend = L.control({ position: "topright" });
+      densityLegend.onAdd = function () {
+        var div = L.DomUtil.create("div", "dataset-density-legend");
+        div.innerHTML =
+          '<span class="label">Overlapping datasets</span>' +
+          '<span class="ramp">' +
+          DENSITY_RAMP.map(function (color) {
+            return '<i style="background:' + color + '"></i>';
+          }).join("") +
+          "</span>" +
+          '<span class="range"><span class="min">0</span>' +
+          '<span class="max">0</span></span>';
+        return div;
+      };
+
+      function updateDensityLegend(grid) {
+        var el = densityLegend.getContainer();
+        if (!el) {
+          return;
+        }
+        $(".min", el).text(grid ? grid.minCount : 0);
+        $(".max", el).text(grid ? grid.maxCount : 0);
+      }
+
+      function densityColor(count, min, max) {
+        var span = max - min;
+        // A grid where every cell holds the same count has no range to encode
+        // - filtered to one organization that is often a single dataset - so
+        // it gets the middle of the ramp rather than the top of it, which
+        // would read as "busiest here" for a count of one.
+        var t = span > 0 ? (count - min) / span : 0.5;
+        var i = Math.min(
+          DENSITY_RAMP.length - 1,
+          Math.floor(t * DENSITY_RAMP.length)
+        );
+        return DENSITY_RAMP[i];
+      }
+
+      function drawDensity(grid) {
+        module.options.dataset_density.clearLayers();
+        updateDensityLegend(grid);
+        if (!grid || !grid.columns || !grid.rows || !grid.counts) {
+          return;
+        }
+
+        var cellW = (grid.maxX - grid.minX) / grid.columns;
+        var cellH = (grid.maxY - grid.minY) / grid.rows;
+
+        for (var r = 0; r < grid.counts.length; r++) {
+          var row = grid.counts[r];
+          // Solr sends null for a row that is entirely empty.
+          if (!row) {
+            continue;
+          }
+          for (var c = 0; c < row.length; c++) {
+            var count = row[c];
+            if (!count) {
+              continue;
+            }
+            // Row 0 is the top of the grid, so latitude counts down from maxY.
+            var north = grid.maxY - r * cellH;
+            var west = grid.minX + c * cellW;
+            L.rectangle(
+              [
+                [north - cellH, west],
+                [north, west + cellW],
+              ],
+              {
+                renderer: densityRenderer,
+                stroke: false,
+                fillColor: densityColor(
+                  count,
+                  grid.minCount,
+                  grid.maxCount
+                ),
+                fillOpacity: 0.55,
+                interactive: true,
+              }
+            )
+              // The count in text as well as in colour: fill alone would make
+              // the value unreadable to anyone who cannot separate the ramp
+              // steps (WCAG 1.4.1).
+              .bindTooltip(
+                count === 1 ? "1 dataset" : count + " datasets",
+                { sticky: true }
+              )
+              .addTo(module.options.dataset_density);
+          }
+        }
+      }
+
+      var densityRequest = null;
+      var densityTimer = null;
+
+      function loadDensity() {
+        if (!heatmapUrl || !map.hasLayer(module.options.dataset_density)) {
+          return;
+        }
+        var b = map.getBounds();
+        var geom = [
+          b.getWest(),
+          b.getSouth(),
+          b.getEast(),
+          b.getNorth(),
+        ].join(",");
+        var url =
+          heatmapUrl +
+          (heatmapUrl.indexOf("?") === -1 ? "?" : "&") +
+          "geom=" +
+          encodeURIComponent(geom);
+
+        // The grid resolution is Solr's to choose - it derives the level from
+        // the viewport and its own distErrPct, which keeps it under
+        // facet.heatmap.maxCells. Asking for a level here is what makes it
+        // reply 400 "Too many cells" when zoomed out.
+        if (densityRequest) {
+          densityRequest.abort();
+        }
+        densityRequest = $.getJSON(url)
+          .done(drawDensity)
+          .always(function () {
+            densityRequest = null;
+          });
+      }
+
+      function queueDensity() {
+        clearTimeout(densityTimer);
+        densityTimer = setTimeout(loadDensity, 250);
+      }
+
+      map.on("moveend", queueDensity);
+
       ext_layers = module._getParameterByName("ext_layers")
       if (ext_layers && ext_layers.includes("dataset_extents")) {
         map.fitBounds(module.options.default_extent);
@@ -272,10 +443,18 @@ this.ckan.module('spatial-query', function ($, _) {
         map.addLayer(module.options.ra_extents);
       }
 
+      if (ext_layers && ext_layers.includes("dataset_density")) {
+        map.addLayer(module.options.dataset_density);
+      }
+
       var layerControl = new L.control.layers(null, null, { collapsed: true })
         .addOverlay(
           module.options.dataset_extents,
           "<span>Dataset Extents</span>"
+        )
+        .addOverlay(
+          module.options.dataset_density,
+          "<span>Dataset Density</span>"
         )
         .setPosition("topleft")
         .addTo(map);   
@@ -299,6 +478,13 @@ this.ckan.module('spatial-query', function ($, _) {
            return [value, "ra_extents"].filter(Boolean).join(",");
           });
         }
+        if (ev["name"].includes("Dataset Density")) {
+          $("#ext_layers").val(function(index, value) {
+           return [value, "dataset_density"].filter(Boolean).join(",");
+          });
+          densityLegend.addTo(map);
+          loadDensity();
+        }
       });
 
       map.on("overlayremove", function (ev) {
@@ -311,6 +497,13 @@ this.ckan.module('spatial-query', function ($, _) {
           $("#ext_layers").val(function(index, value) {
            return value.replace('ra_extents', '').split(',').filter(Boolean).join(',');
           });
+        }
+        if (ev["name"].includes("Dataset Density")) {
+          $("#ext_layers").val(function(index, value) {
+           return value.replace('dataset_density', '').split(',').filter(Boolean).join(',');
+          });
+          module.options.dataset_density.clearLayers();
+          densityLegend.remove();
         }
       });
 
