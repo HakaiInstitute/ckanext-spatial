@@ -83,7 +83,7 @@ class WAFHarvesterCIOOS(WAFHarvester, SingletonPlugin):
                 self.handle_scheming_harvest_dictinary(field, iso_values, extras, package_dict, handled_fields)
 
             extras_as_dict = []
-            for key, value in extras.iteritems():
+            for key, value in extras.items():
                 if package_dict.get(key, ''):
                     log.error('extras %s found in package dict: key:%s value:%s', key, key, value)
                 if isinstance(value, (list, dict)):
@@ -142,7 +142,7 @@ class WAFHarvesterCIOOS(WAFHarvester, SingletonPlugin):
             for t in tags:
                 tobj = self.from_json(t)
                 if isinstance(tobj, dict):
-                    for key, value in tobj.iteritems():
+                    for key, value in tobj.items():
                         if key in schema_languages:
                             field_value[key].append(value)
                 else:
@@ -187,8 +187,16 @@ class WAFHarvesterCIOOS(WAFHarvester, SingletonPlugin):
 
         handled_fields.append(field_name)
 
-    def flatten_composite_keys(self, obj, new_obj={}, keys=[]):
-        for key, value in obj.iteritems():
+    def flatten_composite_keys(self, obj, new_obj=None, keys=None):
+        # new_obj and keys default to None rather than {} and []: a mutable
+        # default is created once, at definition, so the dict was shared by
+        # every call that did not pass one. Each field flattened here would
+        # have inherited the keys of every field flattened before it.
+        if new_obj is None:
+            new_obj = {}
+        if keys is None:
+            keys = []
+        for key, value in obj.items():
             if isinstance(value, dict):
                 self.flatten_composite_keys(obj[key], new_obj, keys + [key])
             else:
@@ -210,7 +218,7 @@ class WAFHarvesterCIOOS(WAFHarvester, SingletonPlugin):
             if isinstance(field_value, list):
                 field_value = field_value[0]
             field_value = self.flatten_composite_keys(field_value)
-            for key, value in field_value.iteritems():
+            for key, value in field_value.items():
                 newKey = field_name + '|' + key
                 package_dict['__extras'][newKey] = value
             handled_fields.append(field_name)
@@ -221,7 +229,7 @@ class WAFHarvesterCIOOS(WAFHarvester, SingletonPlugin):
             for idx, subitem in enumerate(field_value):
                 # collaps subfields into one key value pair
                 subitem = self.flatten_composite_keys(subitem)
-                for key, value in subitem.iteritems():
+                for key, value in subitem.items():
                     newKey = field_name + '|' + str(idx + 1) + '|' + key
                     package_dict['__extras'][newKey] = value
             handled_fields.append(field_name)
