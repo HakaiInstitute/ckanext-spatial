@@ -26,7 +26,6 @@ from ckan import model
 from ckan.lib.helpers import json
 from ckan import logic
 from ckan.lib.navl.validators import not_empty, unicode_safe
-from ckan.lib.search.index import PackageSearchIndex
 from ckanext.harvest.harvesters.base import munge_tag
 
 from ckanext.harvest.harvesters.base import HarvesterBase
@@ -852,20 +851,28 @@ class SpatialHarvester(HarvesterBase):
                 if ((config.get('ckanext.spatial.harvest.reindex_unchanged', True) != 'False'
                     or self.source_config.get('reindex_unchanged') != 'False')
                     and harvest_object.package_id):
-                    context.update({'validate': False, 'ignore_auth': True})
+                    # CKAN 2.11 index_package asserts on a `with_custom_schema`
+                    # key: it indexes data_dict from the default-schema
+                    # dictization and validated_data_dict from the custom-schema
+                    # one, so both have to be built. A single `validate: False`
+                    # package_show cannot stand in for them - package_search
+                    # serves validated_data_dict, which under scheming and
+                    # fluent is shaped quite differently from the raw
+                    # dictization. package_show_default_and_custom_schemas
+                    # builds its own context with validate, ignore_auth and
+                    # use_cache already set.
                     try:
-                        package_dict = logic.get_action('package_show')(context,
-                            {'id': harvest_object.package_id})
+                        both = logic.package_show_default_and_custom_schemas(
+                            context, harvest_object.package_id)
                     except p.toolkit.ObjectNotFound:
                         pass
                     else:
-                        for extra in package_dict.get('extras', []):
-                            if (extra['key'] in
-                                    ['harvest_object_id', 'h_object_id']):
-                                extra['value'] = harvest_object.id
-                        if package_dict:
-                            package_index = PackageSearchIndex()
-                            package_index.index_package(package_dict)
+                        for package_dict in both:
+                            for extra in package_dict.get('extras', []):
+                                if (extra['key'] in
+                                        ['harvest_object_id', 'h_object_id']):
+                                    extra['value'] = harvest_object.id
+                        logic.index_update_package_dicts(both)
 
                 log.info('Document with GUID %s unchanged, skipping...' % (harvest_object.guid))
             else:
